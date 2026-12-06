@@ -195,6 +195,7 @@ function codePoints(value) {
 function balance(source) {
   let text = source;
   if ((text.match(/`/g) || []).length % 2) text += '`';
+  if ((text.match(/==/g) || []).length % 2) text += '==';
   if ((text.match(/\*\*/g) || []).length % 2) text += '**';
   const singles = text.replace(/\*\*/g, '').match(/\*/g);
   if (singles && singles.length % 2) text += '*';
@@ -209,6 +210,7 @@ function inline(raw) {
   let text = escapeHtml(raw);
   text = text.replace(/`([^`]+)`/g, '<code>$1</code>');
   text = text.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>');
+  text = text.replace(/==([^=]+)==/g, '<mark>$1</mark>');
   text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   text = text.replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>');
   return text;

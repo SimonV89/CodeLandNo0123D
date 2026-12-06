@@ -4,7 +4,7 @@ import fixture from '../world/fixture.json';
 import { ground, tau, V } from './spatial.js';
 import { skylineFit, streetLeg } from './metro-layout.js';
 import { legPace, speedAt } from './flight-clock.js';
-import { jumpTour, previousTour, renderSay, resolveTour, skipTour, spokenText, tickTour, typedText } from './tour.js';
+import { jumpTour, renderSay, resolveTour, spokenText, stepDuration, typedText } from './tour.js';
 import { brief, lotIndex, lotsNear, selectPassed } from './passings.js';
 import './style.css';
 
@@ -146,8 +146,12 @@ const districtMode=metro&&domains.length>2;
 let focusedDistrict=null;
 
 let route=null,active=false,playing=false,progress=0,stopIndex=0,mode='overview',gaze='down',plannedGaze='overhead',flightPace='fast',inspected=null,hovered=null;
+let roaming=false,roamYaw=0,roamPitch=-0.05,roamFocus=null,roamPointer=null;
+const roamEye=V(),roamLookDir=V(),roamKeys=new Set();
+const roamLimits=(()=>{const box=model.bounds||new THREE.Box3().setFromPoints(framePoints);return {minX:box.min.x-10,maxX:box.max.x+10,minZ:box.min.z-10,maxZ:box.max.z+10};})();
+const roamBlockers=[...buildings.values()].map(b=>{const p=pos(b.el);return {x:p.x,z:p.z,r:Math.max(1.5,(b.radius??3.2)*.62)};});
 let tourState=null,tourGaze=null,tourNames=[],tourProblem=false;
-const viewCamera = () => mode === 'cockpit' ? persp : camera;
+const viewCamera = () => mode === 'cockpit' || mode === 'roam' ? persp : camera;
 let w=1,h=1,insetLeft=0,insetRight=0,insetBottom=0,downSpan=80,sideSpan=80,span=80,routeLine=null,glide=null;
 const downDir=(metro?V(.44,1,.48):V(.14,1,.2)).normalize();
 const sideDir=(metro?V(1.15,.49,.42):V(1.35,.28,.48)).normalize();
@@ -300,8 +304,13 @@ function updateStop() {
   stopLabel.node.replaceChildren(tag,document.createTextNode(field(p.title)));
 }
 function updateTransport() {
+  if(roaming){
+    $('state').textContent='穿梭中';$('state').classList.toggle('flying',true);
+    $('pause').disabled=true;
+    return;
+  }
   if(tourState){
-    const label=tourState.done?'导览结束':tourState.playing?'导览中':'导览已暂停';
+    const label=tourState.choosing?'请选择下一处':tourState.done?'导览结束':tourState.playing?'导览中':'导览已暂停';
     $('state').textContent=label;$('state').classList.toggle('flying',tourState.playing);
     $('pause').disabled=false;
     $('pause').setAttribute('aria-label',tourState.playing?'暂停':'继续');
@@ -318,6 +327,7 @@ function updateTransport() {
 function togglePause() {
   if(tourState){
     if(tourState.done)replayTour();
+    else if(tourState.choosing)replayTourStep();
     else tourState={...tourState,playing:!tourState.playing};
     paintTour();updateTransport();
     return;
@@ -422,7 +432,7 @@ function updateViewButton() {
   button.querySelector('use').setAttribute('href',next);
   button.classList.toggle('is-side',gaze==='side');
   button.classList.toggle('is-follow',gaze==='follow');
-  button.hidden=active||Boolean(tourState);
+  button.hidden=active||Boolean(tourState)||roaming;
   button.setAttribute('aria-label',gaze==='down'?'切到侧视':'切到俯视');
 }
 function updateFlightGaze() {
@@ -489,6 +499,7 @@ function switchView() {
   else glideTo('down');
 }
 function resetView() {
+  if(roaming){spawnRoam();return;}
   if(tourState||tourProblem)dismissTour(false);
   showDetail(null);
   clearDistrictFocus();
@@ -539,7 +550,7 @@ function renderLabels() {
   const v=V(),placed=[];
   for(const item of mapLabels){
     const isStop=item===stopLabel;
-    if(isStop?!active:mode==='follow'||mode==='cockpit'){item.node.hidden=true;continue;}
+    if(isStop?!active:mode==='follow'||mode==='cockpit'||mode==='roam'){item.node.hidden=true;continue;}
     if(districtMode&&item.role==='town'&&item.entity?.parentUid!==focusedDistrict){item.node.hidden=true;continue;}
     if(districtMode&&item.role==='district'&&focusedDistrict&&item.entity?.uid!==focusedDistrict){item.node.hidden=true;continue;}
     v.copy(item.point).project(cam);
@@ -602,13 +613,13 @@ function renderPassings() {
   });
 }
 function updateScale() {
-  const unitsPerPx=mode==='cockpit'
-    ?2*Math.tan(THREE.MathUtils.degToRad(persp.fov)/2)*Math.max(8,persp.position.distanceTo(cockpitLook))/Math.max(1,h)
+  const unitsPerPx=mode==='cockpit'||mode==='roam'
+    ?2*Math.tan(THREE.MathUtils.degToRad(persp.fov)/2)*(mode==='roam'?16:Math.max(8,persp.position.distanceTo(cockpitLook)))/Math.max(1,h)
     :(span/Math.max(.2,camera.zoom))/Math.max(1,h);
-  const raw=unitsPerPx*128;
+  const raw=unitsPerPx*72;
   const pow=10**Math.floor(Math.log10(Math.max(raw,1e-6)));
   const n=raw/pow,nice=(n<1.5?1:n<3.5?2:n<7.5?5:10)*pow;
-  $('scale-bar').style.height=`${Math.max(36,Math.min(h*.34,nice/unitsPerPx)).toFixed(1)}px`;
+  $('scale-bar').style.height=`${Math.max(40,Math.min(88,nice/unitsPerPx)).toFixed(1)}px`;
   $('scale-read').textContent=nice>=10?String(Math.round(nice)):nice.toFixed(1).replace(/\.0$/,'');
 }
 // Fixed north-up projection: the map uses world X/Z, never the main camera.
@@ -644,6 +655,10 @@ function paintMiniBase() {
 function drawMinimap() {
   if(cachedRoute!==route||cachedActive!==active){paintMiniBase();cachedRoute=route;cachedActive=active;}
   ctx.drawImage(miniBase,0,0);
+  if(roaming){
+    ctx.beginPath();ctx.arc(miniX(roamEye.x),miniY(roamEye.z),4,0,tau);
+    ctx.fillStyle='#f3e7ad';ctx.fill();
+  }
   if(vehicle.visible){
     ctx.beginPath();ctx.arc(miniX(vehicle.position.x),miniY(vehicle.position.z),6,0,tau);
     ctx.fillStyle=metro?'#89bfc9':'#d97634';ctx.fill();ctx.strokeStyle=metro?'#f0f3ed':'#fff9dc';ctx.lineWidth=2.6;ctx.stroke();
@@ -662,6 +677,13 @@ let down=null;
 canvas.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY];});
 canvas.addEventListener('pointercancel',()=>{down=null;});
 canvas.addEventListener('pointerup',e=>{
+  if(roaming){
+    down=null;
+    if(e.button!==0)return;
+    if(document.pointerLockElement===canvas){if(roamFocus)explainFromPlace(roamFocus);return;}
+    canvas.requestPointerLock?.();
+    return;
+  }
   if(e.button===0&&down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<5){
     const picked=hit(e);
     const district=districtMode&&!focusedDistrict&&!active&&!tourState?districtOf(picked):null;
@@ -669,12 +691,34 @@ canvas.addEventListener('pointerup',e=>{
   }
   down=null;
 });
-canvas.addEventListener('pointermove',e=>{if(down||e.pointerType==='touch')return;hovered=hit(e);canvas.style.cursor=hovered?'pointer':mode==='overview'?'grab':'default';});
+canvas.addEventListener('pointermove',e=>{
+  if(down||e.pointerType==='touch')return;
+  if(roaming){roamPointer={x:e.clientX,y:e.clientY};canvas.style.cursor='crosshair';return;}
+  hovered=hit(e);canvas.style.cursor=hovered?'pointer':mode==='overview'?'grab':'default';
+});
+document.addEventListener('mousemove',e=>{
+  if(!roaming||document.pointerLockElement!==canvas)return;
+  roamYaw-=e.movementX*.0022;
+  roamPitch=THREE.MathUtils.clamp(roamPitch-e.movementY*.0018,-.85,.55);
+});
 const groundPlane=new THREE.Plane(V(0,1,0),-ground),groundHit=V();
+function zoomBy(factor) {
+  if(mode==='cockpit'||mode==='roam'){
+    persp.fov=THREE.MathUtils.clamp(persp.fov/factor,28,90);
+    persp.updateProjectionMatrix();
+  }else{
+    const next=THREE.MathUtils.clamp(camera.zoom*factor,controls.minZoom,controls.maxZoom);
+    if(Math.abs(next-camera.zoom)<.02)return;
+    camera.zoom=next;
+    if(glide){glide.from.zoom=next;glide.to.zoom=next;}
+    camera.updateProjectionMatrix();
+  }
+  updateScale();
+}
 function zoomToward(point) {
   const next=Math.min(controls.maxZoom,camera.zoom*1.65);
   if(next<=camera.zoom+.02)return;
-  if(mode==='follow'||mode==='cockpit'){
+  if(mode==='follow'||mode==='cockpit'||mode==='roam'){
     if(mode==='follow'){camera.zoom=next;camera.updateProjectionMatrix();updateScale();}
     return;
   }
@@ -691,13 +735,33 @@ canvas.addEventListener('dblclick',e=>{
   raycaster.setFromCamera(pointer,viewCamera());
   if(raycaster.ray.intersectPlane(groundPlane,groundHit))zoomToward(groundHit);
 });
+$('zoom-in').addEventListener('click',()=>zoomBy(1.65));
+$('zoom-out').addEventListener('click',()=>zoomBy(1/1.65));
 window.addEventListener('keydown',e=>{
-  if(e.key==='Escape'){if(inspected)showDetail(null);else if(focusedDistrict)leaveDistrict();return;}
+  if(e.key==='Escape'){
+    if(document.pointerLockElement){document.exitPointerLock();return;}
+    if(!$('guide-help').hidden){closeGuideHelp();return;}
+    if(tourState?.choosing&&!$('tour-choice').hidden){closeTourChoice();return;}
+    if(inspected)showDetail(null);else if(focusedDistrict)leaveDistrict();
+    return;
+  }
+  if(roaming&&/^(Key[WASD]|Arrow(Up|Down|Left|Right)|ShiftLeft|ShiftRight)$/.test(e.code)){
+    const tag=document.activeElement?.tagName;
+    if(tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA'||document.activeElement?.isContentEditable)return;
+    e.preventDefault();
+    roamKeys.add(e.code.startsWith('Shift')?'Shift':e.code);
+    return;
+  }
   if(e.repeat||(e.code!=='Space'&&e.key!==' '))return;
   const tag=document.activeElement?.tagName;
   if(tag==='INPUT'||tag==='SELECT'||tag==='TEXTAREA'||document.activeElement?.isContentEditable)return;
   e.preventDefault();togglePause();
 });
+window.addEventListener('keyup',e=>{
+  roamKeys.delete(e.code.startsWith('Shift')?'Shift':e.code);
+  if(!e.shiftKey)roamKeys.delete('Shift');
+});
+window.addEventListener('blur',()=>roamKeys.clear());
 function tourFocus(step) {
   return places.get(step.focus.uid)||(step.focus.kind==='project'?world.continent:null);
 }
@@ -780,33 +844,40 @@ function paintTour() {
   screen.hidden=false;
   const step=tourState.steps[tourState.index];
   const place=tourFocus(step)||world.continent;
-  const kindIds={element:'i-tower',domain:'i-district',capability:'i-town',project:'i-districts'};
-  const kindNames={element:'建筑',domain:'区',capability:'镇',project:'大陆'};
+  const levelNames={element:'模块',domain:'区',capability:'子系统',project:'整体'};
   const kicker=$('tour-kicker');
   const marker=`${place.uid}:${tourState.index}`;
   if(kicker.dataset.step!==marker){
     kicker.dataset.step=marker;
-    kicker.replaceChildren(kindIcon(kindIds[place.kind]||'i-districts',kindNames[place.kind]||'大陆'));
-    kicker.append(document.createTextNode(`${kindNames[place.kind]||''}  ${num(tourState.index+1)} / ${num(tourState.steps.length)}`));
+    kicker.textContent=levelNames[place.kind]||'导览';
     $('tour-place').textContent=field(place.title);
   }
   const script=spokenText(step,tourState.voice);
-  const text=typedText(script,tourState.elapsed);
+  const text=tourState.choosing?script:typedText(script,tourState.elapsed);
   const say=$('tour-say');
-  const typing=tourState.playing&&[...text].length<[...script].length;
+  const typing=!tourState.choosing&&tourState.playing&&[...text].length<[...script].length;
   if(say.dataset.typed!==text||say.dataset.typing!==String(typing)){
     say.dataset.typed=text;say.dataset.typing=String(typing);
     say.innerHTML=renderSay(text);
     if(typing){const caret=document.createElement('i');caret.className='caret';say.append(caret);}
   }
   const outline=$('tour-outline');
-  for(let i=0;i<outline.children.length;i++) outline.children[i].classList.toggle('is-current',i===tourState.index);
+  const district=focusChain(step).find(place=>place.kind==='domain');
+  for(const item of outline.querySelectorAll(':scope > ul > li')) item.classList.toggle('is-open',item.dataset.uid===district?.uid);
+  for(const button of outline.querySelectorAll('button[data-step]')){
+    const on=Number(button.dataset.step)===tourState.index;
+    button.parentElement.classList.toggle('is-current',on);
+  }
+  if(outline.dataset.step!==String(tourState.index)){
+    outline.dataset.step=String(tourState.index);
+    outline.querySelector('.is-current > button')?.scrollIntoView({block:'nearest'});
+  }
   for(const button of $('tour-voices').querySelectorAll('button')) button.setAttribute('aria-pressed',String(button.dataset.voice===(tourState.voice||'professional')));
   const gaze=tourGaze||step.gaze;
   for(const button of $('tour-gazes').querySelectorAll('button'))button.setAttribute('aria-pressed',String(button.dataset.tourGaze===gaze));
   $('tour-prev').disabled=tourState.index===0&&tourState.elapsed===0&&!tourState.done;
   const pause=$('tour-pause');
-  pause.hidden=false;pause.textContent=tourState.done?'重播':tourState.playing?'暂停':'继续';
+  pause.hidden=false;pause.textContent=tourState.done?'重播':tourState.choosing?'重听':tourState.playing?'暂停':'继续';
   $('tour-gazes').hidden=false;$('tour-prev').hidden=false;$('tour-next').hidden=false;
 }
 function beginTourStep() {
@@ -816,40 +887,405 @@ function beginTourStep() {
   glideToPose(tourFrame(),gaze);
   paintTour();updateTransport();
 }
-function startTour(resolved) {
+function placeTourScreen() {
+  const screen=$('tour-screen');
+  for(const key of ['left','top','right','bottom','width','height'])screen.style[key]='';
+}
+function spawnRoam() {
+  const eye=metro?1.65:2.1;
+  roamEye.set(center.x,ground+eye,center.z+(metro?24:12));
+  roamYaw=0;roamPitch=-.05;
+  roamApply();
+}
+function roamApply() {
+  const cp=Math.cos(roamPitch);
+  const look=V(-Math.sin(roamYaw)*cp,Math.sin(roamPitch),-Math.cos(roamYaw)*cp);
+  persp.position.copy(roamEye);
+  persp.up.set(0,1,0);
+  persp.lookAt(roamEye.x+look.x,roamEye.y+look.y,roamEye.z+look.z);
+}
+function roamStep(dt) {
+  const speed=(roamKeys.has('Shift')?42:16)*(metro?1:.8);
+  const fx=-Math.sin(roamYaw),fz=-Math.cos(roamYaw),rx=-fz,rz=fx;
+  let mx=0,mz=0;
+  if(roamKeys.has('KeyW')||roamKeys.has('ArrowUp'))mz+=1;
+  if(roamKeys.has('KeyS')||roamKeys.has('ArrowDown'))mz-=1;
+  if(roamKeys.has('KeyD')||roamKeys.has('ArrowRight'))mx+=1;
+  if(roamKeys.has('KeyA')||roamKeys.has('ArrowLeft'))mx-=1;
+  const len=Math.hypot(mx,mz)||1;
+  if(mx||mz){
+    roamEye.x+=(fx*mz+rx*mx)/len*speed*dt;
+    roamEye.z+=(fz*mz+rz*mx)/len*speed*dt;
+  }
+  for(const block of roamBlockers){
+    const dx=roamEye.x-block.x,dz=roamEye.z-block.z,dist=Math.hypot(dx,dz);
+    if(dist<block.r){
+      const push=dist>1e-4?block.r/dist:block.r;
+      roamEye.x=block.x+dx*push;
+      roamEye.z=block.z+dz*push;
+    }
+  }
+  roamEye.x=THREE.MathUtils.clamp(roamEye.x,roamLimits.minX,roamLimits.maxX);
+  roamEye.z=THREE.MathUtils.clamp(roamEye.z,roamLimits.minZ,roamLimits.maxZ);
+  roamEye.y=ground+(metro?1.65:2.1);
+  roamApply();
+}
+function enterRoam() {
+  if(roaming)return;
+  if(tourState||tourProblem)dismissTour(false);
+  playing=false;glide=null;showDetail(null);
+  roaming=true;mode='roam';gaze='roam';controls.enabled=false;vehicle.visible=false;
+  spawnRoam();
+  canvas.style.cursor='crosshair';
+  $('roam-cross').hidden=false;
+  labelsDirty=true;updateViewButton();updateTransport();
+}
+function leaveRoamQuiet() {
+  if(!roaming)return;
+  roaming=false;roamKeys.clear();roamPointer=null;roamFocus=null;
+  if(document.pointerLockElement)document.exitPointerLock();
+  canvas.style.cursor='';
+  $('roam-cross').hidden=true;$('roam-card').hidden=true;
+}
+function exitRoam(next) {
+  if(!roaming)return;
+  leaveRoamQuiet();
+  if(next==='flight'&&active)applyPlannedGaze(true);
+  else if(!tourState){mode='overview';vehicle.visible=!metro||stops.length>0;settle('down');}
+  updateTransport();
+}
+function placeFromHits(hits) {
+  for(const hit of hits){
+    if(hit.distance>42)break;
+    const el=hit.object.userData.owners?.[hit.instanceId]??hit.object.userData.element??null;
+    if(el&&el.kind!=='domain'&&el.kind!=='project')return el;
+  }
+  return null;
+}
+function placeAhead() {
+  persp.updateMatrixWorld();
+  persp.getWorldDirection(roamLookDir);
+  raycaster.set(persp.position,roamLookDir);
+  raycaster.far=48;
+  const hits=raycaster.intersectObjects(pickables,false);
+  raycaster.far=Infinity;
+  return placeFromHits(hits);
+}
+function placeAt(clientX,clientY) {
+  const rect=canvas.getBoundingClientRect();
+  pointer.x=((clientX-rect.left)/rect.width)*2-1;
+  pointer.y=-((clientY-rect.top)/rect.height)*2+1;
+  persp.updateMatrixWorld();
+  raycaster.setFromCamera(pointer,persp);
+  raycaster.far=48;
+  const hits=raycaster.intersectObjects(pickables,false);
+  raycaster.far=Infinity;
+  return placeFromHits(hits);
+}
+function meaningOf(el) {
+  const role=moduleRole(field(el.title));
+  const duties={实现:'它是一组源码，负责把这件事做出来。',界面:'它是人在页面上看见、点得到的那一组。',测试:'它用来核对这块有没有按职责工作。',契约:'它规定别人按什么形状接入。',入口:'它是从外面走进这个子系统的那一处。'};
+  if(duties[role])return duties[role];
+  if(el.kind==='domain')return '这是一项长期职责，下面再分成子系统。';
+  if(el.kind==='capability')return '这是这一区里能单独说清的一个子系统。';
+  return '这是一组共同担任一个角色的源码。';
+}
+function paintRoamCard() {
+  const card=$('roam-card');
+  if(!roaming){card.hidden=true;roamFocus=null;return;}
+  const rect=canvas.getBoundingClientRect();
+  const point=roamPointer??{x:rect.left+rect.width/2,y:rect.top+rect.height/2};
+  const looked=document.pointerLockElement===canvas?placeAhead():placeAt(point.x,point.y);
+  const el=looked;
+  roamFocus=el;
+  if(!el){card.hidden=true;return;}
+  const role=moduleRole(field(el.title));
+  const kind=el.kind==='domain'?'区':el.kind==='capability'?'子系统':'模块';
+  const chain=[];
+  let parent=places.get(el.parentUid);
+  while(parent&&chain.length<4){chain.unshift(parent);parent=places.get(parent.parentUid);}
+  $('roam-card-kind').textContent=role?`${kind} · ${role}`:kind;
+  $('roam-card-title').textContent=field(el.title);
+  $('roam-card-place').textContent=chain.map(item=>field(item.title)).join(' / ');
+  $('roam-card-mean').textContent=document.pointerLockElement===canvas?`${meaningOf(el)}再点鼠标，从这里开始讲解。`:meaningOf(el);
+  card.hidden=false;
+}
+function stepForPlace(place, steps) {
+  const map=new Map();
+  steps.forEach((step,index)=>{const uid=step.focus?.uid;if(uid&&!map.has(uid))map.set(uid,index);});
+  let cur=place;const seen=new Set();
+  while(cur&&!seen.has(cur.uid)){
+    seen.add(cur.uid);
+    if(map.has(cur.uid))return map.get(cur.uid);
+    cur=places.get(cur.parentUid);
+  }
+  return null;
+}
+async function explainFromPlace(place) {
+  if(!place)return;
+  if(tourState){
+    const index=stepForPlace(place,tourState.steps);
+    if(index!=null){leaveRoamQuiet();showGuideTab('tour');followTour(index);return;}
+  }
+  const select=$('tours');
+  let file=select.value;
+  if(!file)file=[...select.options].find(option=>(option.textContent||'').includes('顺着架构'))?.value||'';
+  if(!file){$('roam-card-mean').textContent='还没有导览脚本。先在「漫游导览」里选一份，或让 AI 生成。';$('roam-card').hidden=false;return;}
+  try{
+    const response=await fetch(`/tours/${encodeURIComponent(file)}`,{cache:'no-store'});
+    if(!response.ok){$('roam-card-mean').textContent='这份导览读不到。';return;}
+    const resolved=resolveTour(await response.json(),world,tourNames);
+    if(!resolved.ok){showTourProblem(resolved.errors);return;}
+    const index=stepForPlace(place,resolved.tour.steps);
+    if(index==null){$('roam-card-mean').textContent='这份脚本里没有这一处。';return;}
+    select.value=file;$('tour-start').disabled=false;
+    startTour(resolved.tour,index);
+  }catch{$('roam-card-mean').textContent='这份导览不是可读的 JSON。';}
+}
+function startTour(resolved, index=0) {
+  leaveRoamQuiet();
+  showGuideTab('tour');
+  placeTourScreen();
   tourProblem=false;
   playing=false;
   showDetail(null);
-  tourState={title:resolved.title,steps:resolved.steps,index:0,elapsed:0,playing:true,done:false,voice:'professional'};
+  const start=Math.max(0,Math.min(resolved.steps.length-1,index|0));
+  tourState={title:resolved.title,steps:resolved.steps,index:start,elapsed:0,playing:true,done:false,choosing:false,path:[start],voice:'professional'};
+  closeTourChoice();
   fillTourOutline();
   beginTourStep();revealMap();
+}
+function focusChain(step) {
+  const chain=[];
+  let cur=tourFocus(step);
+  const seen=new Set();
+  while(cur&&!seen.has(cur.uid)){
+    seen.add(cur.uid);
+    chain.unshift(cur);
+    if(cur.kind==='project')break;
+    cur=places.get(cur.parentUid)||world.continent;
+  }
+  return chain;
+}
+function firstStep(node) {
+  if(node.step!=null)return node.step;
+  for(const child of node.children.values()){
+    const found=firstStep(child);
+    if(found!=null)return found;
+  }
+  return null;
 }
 function fillTourOutline() {
   const list=$('tour-outline');
   list.replaceChildren();
+  delete list.dataset.step;
   if(!tourState)return;
+  const root=new Map();
   tourState.steps.forEach((step,index)=>{
-    const item=document.createElement('li');
-    const button=document.createElement('button');
-    button.type='button';
-    const place=tourFocus(step);
-    button.textContent=`${num(index+1)}  ${field(place?.title||step.focus?.title)}`;
-    button.addEventListener('click',()=>{
-      if(!tourState)return;
-      tourState=jumpTour(tourState,index);
-      beginTourStep();
+    let branch=root;
+    const chain=focusChain(step);
+    chain.forEach((place,depth)=>{
+      if(!branch.has(place.uid))branch.set(place.uid,{place,children:new Map(),step:null});
+      const node=branch.get(place.uid);
+      if(depth===chain.length-1&&node.step==null)node.step=index;
+      branch=node.children;
     });
-    item.append(button);
-    list.append(item);
   });
+  const forest=new Map();
+  for(const [uid,node] of root){
+    if(node.place.kind==='project'){
+      for(const [childUid,child] of node.children)forest.set(childUid,child);
+    }else forest.set(uid,node);
+  }
+  const draw=(nodes)=>{
+    const ul=document.createElement('ul');
+    for(const node of nodes.values()){
+      const item=document.createElement('li');
+      if(node.place.kind==='domain')item.dataset.uid=node.place.uid;
+      const button=document.createElement('button');
+      button.type='button';
+      const index=firstStep(node);
+      if(index!=null)button.dataset.step=String(index);
+      button.textContent=field(node.place.title);
+      button.addEventListener('click',()=>{
+        const next=Number(button.dataset.step);
+        if(!tourState||!Number.isInteger(next))return;
+        followTour(next);
+      });
+      item.append(button);
+      if(node.children.size)item.append(draw(node.children));
+      ul.append(item);
+    }
+    return ul;
+  };
+  list.append(draw(forest));
 }
 function replayTour() {
-  tourState={...tourState,index:0,elapsed:0,playing:true,done:false};
+  tourState={...tourState,index:0,elapsed:0,playing:true,done:false,choosing:false,path:[0]};
+  closeTourChoice();
   beginTourStep();
+}
+function replayTourStep() {
+  tourState={...jumpTour(tourState,tourState.index),choosing:false};
+  closeTourChoice();
+  beginTourStep();
+}
+function closeTourChoice() {
+  $('tour-choice').hidden=true;
+}
+function followTour(index) {
+  if(!tourState||!Number.isInteger(index))return;
+  const path=tourState.path||[];
+  const nextPath=path[path.length-1]===index?path:[...path,index];
+  tourState={...jumpTour({...tourState,choosing:false},index),path:nextPath,choosing:false};
+  closeTourChoice();
+  beginTourStep();
+}
+function moduleRole(title) {
+  if(title.endsWith('的实现'))return '实现';
+  if(title.endsWith('的界面'))return '界面';
+  if(title.startsWith('检验'))return '测试';
+  if(title.endsWith('契约')||title.includes('契约'))return '契约';
+  if(title.includes('入口'))return '入口';
+  return '';
+}
+function stepsByUid() {
+  const map=new Map();
+  tourState.steps.forEach((step,index)=>{
+    const uid=step.focus?.uid;
+    if(uid&&!map.has(uid))map.set(uid,index);
+  });
+  return map;
+}
+function orderedPlaces(list,indexOf) {
+  return list.filter(place=>indexOf.has(place.uid)).sort((a,b)=>indexOf.get(a.uid)-indexOf.get(b.uid));
+}
+function openTourChoice() {
+  if(!tourState)return;
+  const step=tourState.steps[tourState.index];
+  const place=tourFocus(step)||world.continent;
+  const indexOf=stepsByUid();
+  const domains=orderedPlaces([...places.values()].filter(item=>item.kind==='domain'&&item.parentUid===world.continent.uid),indexOf);
+  const groups=[];
+  const push=(level,label,items)=>{if(items.length)groups.push({level,label,items});};
+  $('tour-choice-note').textContent='往下一级是钻进现在这一处。回到同级是换一个并列的节点。';
+  if(place.kind==='project'){
+    $('tour-choice-title').textContent='整体讲完了';
+    push('往下一级','选一个区，作为继续讲的起点',domains);
+  }else if(place.kind==='domain'){
+    $('tour-choice-title').textContent='这一区讲完了';
+    push('往下一级','钻进这一区，讲里面的子系统',orderedPlaces([...places.values()].filter(item=>item.kind==='capability'&&item.parentUid===place.uid),indexOf));
+    push('回到同级','不往下钻，换另一个区',domains.filter(item=>item.uid!==place.uid));
+  }else if(place.kind==='capability'){
+    const district=places.get(place.parentUid);
+    $('tour-choice-title').textContent='这个子系统讲完了';
+    push('往下一级','钻进这个子系统，讲里面的模块',orderedPlaces([...places.values()].filter(item=>item.kind==='element'&&item.parentUid===place.uid),indexOf));
+    if(district)push('回到同级','不往下钻，换同一个区里的另一个子系统',orderedPlaces([...places.values()].filter(item=>item.kind==='capability'&&item.parentUid===district.uid&&item.uid!==place.uid),indexOf));
+    push('回到上一层','离开这一区，换另一个区',domains.filter(item=>item.uid!==district?.uid));
+  }else{
+    const town=places.get(place.parentUid);
+    const district=town?places.get(town.parentUid):null;
+    $('tour-choice-title').textContent='这个模块讲完了';
+    if(town)push('回到同级','不换层，讲同一个子系统里的另一个模块',orderedPlaces([...places.values()].filter(item=>item.kind==='element'&&item.parentUid===town.uid&&item.uid!==place.uid),indexOf));
+    if(district)push('回到上一层','回到这一区，改讲别的子系统',orderedPlaces([...places.values()].filter(item=>item.kind==='capability'&&item.parentUid===district.uid),indexOf));
+    push('回到上一层','离开这一区，换另一个区',domains);
+  }
+  const list=$('tour-choice-list');
+  list.replaceChildren();
+  for(const group of groups){
+    const block=document.createElement('div');
+    block.className=`tour-choice-group${group.level==='往下一级'?' is-down':group.level==='回到同级'?' is-same':' is-up'}`;
+    const label=document.createElement('p');
+    const level=document.createElement('b');
+    level.textContent=group.level;
+    const text=document.createElement('span');
+    text.textContent=group.label;
+    label.append(level,text);
+    block.append(label);
+    for(const item of group.items){
+      const button=document.createElement('button');
+      button.type='button';
+      button.dataset.step=String(indexOf.get(item.uid));
+      button.append(document.createTextNode(field(item.title)));
+      const role=item.kind==='element'?moduleRole(field(item.title)):'';
+      if(role){const small=document.createElement('small');small.textContent=role;button.append(small);}
+      block.append(button);
+    }
+    list.append(block);
+  }
+  $('tour-choice').hidden=false;
+}
+const GUIDE_HELP={
+  tour:{
+    title:'用 AI 生成漫游导览',
+    prompt:'调用MCP，帮我给Foundation构建漫游导览脚本，学习整个架构',
+    paragraphs:[
+      '在 AI 工具里只发下面这一句。它会调用本仓库的 CodeLand MCP，先读架构大纲，再写成导览脚本。',
+      '脚本写好后，刷新这个页面，选「基础平台」的最新版本。这里默认打开的就是「漫游导览」。选中那份脚本，点「导览」。',
+      '导览先讲整座大陆：区、子系统、模块各是什么。讲完弹出选择，你指定从哪个区继续。一个节点讲完，再选下一个子系统或模块。',
+    ],
+  },
+  flight:{
+    title:'用 AI 生成飞行路线',
+    prompt:'调用MCP，帮我给Foundation定义一条飞行路线，从打开系统开始，顺着一次真实使用把建筑飞一遍',
+    paragraphs:[
+      '在 AI 工具里只发下面这一句。它会调用 CodeLand MCP，先读架构大纲，再定义一条从建筑飞到建筑的路线。',
+      '路线写好后，刷新这个页面，打开「模拟飞行」，选中那条动作，点「起飞」。路线从系统的前端出发，按一次真实使用的顺序飞过相关的建筑。',
+    ],
+  },
+  roam:{
+    title:'自由穿梭',
+    paragraphs:[
+      '点「自由穿梭」就进入第一人称。人站在街道上，都市和群岛都能走。',
+      'W、A、S、D 或方向键移动。按住 Shift 走快一些。点画面锁定鼠标来转向，Esc 松开鼠标。',
+      '走到建筑面前，鼠标对准它，卡片会说明这座建筑代表什么。再点鼠标，或点「从这里开始讲解」，就按导览脚本从这一处接着讲。',
+    ],
+  },
+};
+function closeGuideHelp() {
+  $('guide-help').hidden=true;
+}
+function openGuideHelp(kind) {
+  const help=GUIDE_HELP[kind];
+  $('guide-help-title').textContent=help.title;
+  const body=$('guide-help-body');
+  body.replaceChildren();
+  for(const paragraph of help.paragraphs){
+    const p=document.createElement('p');
+    p.textContent=paragraph;
+    body.append(p);
+  }
+  if(help.prompt){
+    const pre=document.createElement('pre');
+    pre.textContent=help.prompt;
+    const copy=document.createElement('button');
+    copy.type='button';
+    copy.className='guide-copy';
+    copy.textContent='复制这句话';
+    copy.addEventListener('click',async()=>{
+      try{await navigator.clipboard.writeText(help.prompt);copy.textContent='已复制';}
+      catch{copy.textContent='请选中上面的句子复制';}
+      setTimeout(()=>{copy.textContent='复制这句话';},1600);
+    });
+    body.append(pre,copy);
+  }
+  $('guide-help').hidden=false;
+}
+function showGuideTab(name) {
+  for(const id of ['tour','flight','roam']){
+    $(`tab-${id}`).setAttribute('aria-selected',String(name===id));
+    $(`panel-${id}`).hidden=name!==id;
+  }
+}
+function selectGuideTab(name) {
+  showGuideTab(name);
+  if(name==='roam')enterRoam();
+  else exitRoam(name);
 }
 function dismissTour(restore) {
   const had=tourState;
   tourState=null;tourGaze=null;tourProblem=false;
+  closeTourChoice();
   $('tour-screen').hidden=true;
   $('tour-gazes').hidden=false;$('tour-pause').hidden=false;$('tour-prev').hidden=false;$('tour-next').hidden=false;
   selection.visible=false;
@@ -917,16 +1353,18 @@ async function loadTourList() {
   $('tour-pause').addEventListener('click',togglePause);
   $('tour-stop').addEventListener('click',()=>dismissTour(true));
   $('tour-next').addEventListener('click',()=>{
-    if(!tourState)return;
-    const next=skipTour(tourState);
-    const stepped=next.index!==tourState.index;
-    tourState=next;
-    if(stepped&&!tourState.done)beginTourStep();
-    else{paintTour();updateTransport();}
+    if(!tourState||tourState.choosing){if(tourState?.choosing)openTourChoice();return;}
+    const say=spokenText(tourState.steps[tourState.index],tourState.voice);
+    tourState={...tourState,elapsed:stepDuration(say),playing:false,choosing:true};
+    paintTour();updateTransport();openTourChoice();
   });
   $('tour-prev').addEventListener('click',()=>{
     if(!tourState)return;
-    tourState=previousTour(tourState);
+    const path=tourState.path||[tourState.index];
+    if(path.length<2){replayTourStep();return;}
+    const nextPath=path.slice(0,-1);
+    tourState={...jumpTour(tourState,nextPath[nextPath.length-1]),choosing:false,path:nextPath};
+    closeTourChoice();
     beginTourStep();
   });
   $('tour-gazes').addEventListener('click',event=>{
@@ -941,11 +1379,31 @@ async function loadTourList() {
   $('tour-voices').addEventListener('click',event=>{
     const button=event.target.closest('button');
     if(!button||!tourState)return;
-    tourState={...tourState,voice:button.dataset.voice==='casual'?'casual':'professional',elapsed:0};
+    const voice=button.dataset.voice==='casual'?'casual':'professional';
+    const elapsed=tourState.choosing?stepDuration(spokenText(tourState.steps[tourState.index],voice)):0;
+    tourState={...tourState,voice,elapsed};
     const say=$('tour-say');
     delete say.dataset.typed;
     paintTour();
   });
+  $('tour-choice').addEventListener('click',event=>{if(event.target===$('tour-choice'))closeTourChoice();});
+  $('tour-choice-close').addEventListener('click',()=>closeTourChoice());
+  $('tour-choice-list').addEventListener('click',event=>{
+    const button=event.target.closest('button[data-step]');
+    if(!button)return;
+    followTour(Number(button.dataset.step));
+  });
+  $('roam-card-talk').addEventListener('click',()=>{if(roamFocus)explainFromPlace(roamFocus);});
+  $('tour-choice-replay').addEventListener('click',()=>{if(tourState)replayTourStep();});
+  $('tour-choice-end').addEventListener('click',()=>dismissTour(true));
+  $('tab-tour').addEventListener('click',()=>selectGuideTab('tour'));
+  $('tab-flight').addEventListener('click',()=>selectGuideTab('flight'));
+  $('tab-roam').addEventListener('click',()=>selectGuideTab('roam'));
+  $('help-tour').addEventListener('click',()=>openGuideHelp('tour'));
+  $('help-flight').addEventListener('click',()=>openGuideHelp('flight'));
+  $('help-roam').addEventListener('click',()=>openGuideHelp('roam'));
+  $('guide-help-close').addEventListener('click',closeGuideHelp);
+  $('guide-help').addEventListener('click',event=>{if(event.target===$('guide-help'))closeGuideHelp();});
   mountTourFrame();
 }
 function mountTourFrame() {
@@ -1068,13 +1526,18 @@ new ResizeObserver(fit).observe(stage);
 let previousTime=performance.now(),lastMini=-1;
 function frame(now) {
   const dt=Math.max(0,Math.min(.18,(now-previousTime)/1000));previousTime=now;
-  if(tourState?.playing){
-    const next=tickTour(tourState,dt);
-    const stepped=next.index!==tourState.index;
-    tourState=next;
-    if(stepped&&!tourState.done)beginTourStep();
-    else paintTour();
-    if(tourState.done)updateTransport();
+  if(tourState?.playing&&!tourState.choosing){
+    const say=spokenText(tourState.steps[tourState.index],tourState.voice);
+    const chars=[...say].length;
+    const rate=Math.max(16,chars/22);
+    const elapsed=tourState.elapsed+dt*(rate/16);
+    if(elapsed+1e-9>=stepDuration(say)){
+      tourState={...tourState,elapsed:stepDuration(say),playing:false,choosing:true};
+      paintTour();updateTransport();openTourChoice();
+    }else{
+      tourState={...tourState,elapsed};
+      paintTour();
+    }
   }
   if(playing&&route){
     let pace=1;
@@ -1095,8 +1558,9 @@ function frame(now) {
     moveVehicle();
     if(progress>=1){playing=false;updateTransport();}
   }
-  const cameraMoves=!tourState||tourState.playing;
-  if(cameraMoves&&glide){
+  const cameraMoves=!roaming&&(!tourState||tourState.playing);
+  if(roaming){roamStep(dt);paintRoamCard();}
+  else if(cameraMoves&&glide){
     glide.t=Math.min(1,glide.t+dt/.55);
     const k=glide.t*glide.t*(3-2*glide.t);
     applyPose({
@@ -1107,13 +1571,13 @@ function frame(now) {
     });
     if(glide.t>=1){applyPose(glide.to);glide=null;if(!tourState)releaseOrbit();}
   }else if(cameraMoves&&mode==='follow')follow(dt);else if(cameraMoves&&mode==='cockpit')cockpit(dt);else if(cameraMoves)controls.update();
-  if(metro)model.cityLife?.(dt, camera.zoom);
+  if(metro)model.cityLife?.(dt, roaming?8:camera.zoom);
   if(metro)vehicle.traverse(part=>{
     if(part.name==='rotor')part.rotation.y+=dt*16;
     if(part.name==='tail-rotor')part.rotation.x+=dt*22;
   });
   viewCamera().updateMatrixWorld();renderLabels();renderPassings();updateScale();
-  if(progress!==lastMini){drawMinimap();lastMini=progress;}
+  if(roaming||progress!==lastMini){drawMinimap();lastMini=progress;}
   renderer?.render(scene,viewCamera());
 }
 renderer?.setAnimationLoop(frame);

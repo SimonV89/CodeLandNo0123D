@@ -32,7 +32,10 @@
       <div class="brand">
         <svg class="brand-mark metro-mark" viewBox="0 0 44 44" aria-hidden="true"><rect x="1" y="1" width="42" height="42" rx="10" fill="#334451"/><path d="M8 32V20l7-3v15zm10 0V11l8-4v25zm11 0V18l7 3v11z" fill="#e1cfb5"/><path d="M18 11l4 2v19h-4zm11 7 3 2v12h-3z" fill="#ad967d"/><path d="M8 35h28" stroke="#b8d0d2" stroke-width="1.5"/></svg>
         <svg class="brand-mark island-mark" viewBox="0 0 44 44" aria-hidden="true"><rect x="1" y="1" width="42" height="42" rx="12" fill="#204e43"/><path d="m5 26 9-5 10 5 7-4 8 4-16 9z" fill="#82c7a6"/><path d="m7 23 10-15 6 10 4-6 10 13-15 6z" fill="#f3e7ad"/><path d="m17 8 1.5 13 3.5 10 3-9z" fill="#cfaa69"/><path d="m27 12 1 10 9 3z" fill="#d78a56"/><path d="m6 30 16 8 15-8" fill="none" stroke="#bce3c8" stroke-width="1.5" stroke-linecap="round"/></svg>
-        <span id="continent-title"></span>
+        <span class="brand-copy">
+          <span class="brand-kicker">代码都市</span>
+          <span id="continent-title"></span>
+        </span>
       </div>
       <div id="library-switch" class="library-switch" hidden>
         <label class="sr" for="project">项目</label>
@@ -59,20 +62,22 @@
             </div>
           </header>
           <div class="tour-body">
-            <h2 id="tour-place"></h2>
-            <div id="tour-say" aria-live="off"></div>
-            <div id="tour-gazes" class="flight-views" role="group" aria-label="导览视角">
-              <button type="button" data-tour-gaze="near">近景</button>
-              <button type="button" data-tour-gaze="down">俯视</button>
-              <button type="button" data-tour-gaze="side">侧视</button>
-              <button type="button" data-tour-gaze="out">跳出</button>
-            </div>
-            <ol id="tour-outline"></ol>
-            <div id="tour-controls" class="tour-controls">
-              <button id="tour-prev" type="button">上一步</button>
-              <button id="tour-pause" type="button">暂停</button>
-              <button id="tour-next" type="button">下一步</button>
-              <button id="tour-stop" type="button">结束</button>
+            <nav id="tour-outline" aria-label="导览大纲"></nav>
+            <div class="tour-main">
+              <h2 id="tour-place"></h2>
+              <div id="tour-say" aria-live="off"></div>
+              <div id="tour-gazes" class="flight-views" role="group" aria-label="导览视角">
+                <button type="button" data-tour-gaze="near">近景</button>
+                <button type="button" data-tour-gaze="down">俯视</button>
+                <button type="button" data-tour-gaze="side">侧视</button>
+                <button type="button" data-tour-gaze="out">跳出</button>
+              </div>
+              <div id="tour-controls" class="tour-controls">
+                <button id="tour-prev" type="button">上一步</button>
+                <button id="tour-pause" type="button">暂停</button>
+                <button id="tour-next" type="button">选下一处</button>
+                <button id="tour-stop" type="button">结束</button>
+              </div>
             </div>
           </div>
           <button id="tour-resize" type="button" aria-label="调整面板大小"></button>
@@ -91,38 +96,97 @@
           <button id="pause" class="round" type="button" aria-label="暂停" disabled><svg class="ico"><use href="#i-pause"/></svg></button>
           <button id="reset" class="round" type="button" aria-label="重置"><svg class="ico"><use href="#i-reset"/></svg></button>
         </div>
-        <div id="scale" class="scale" aria-label="比例尺"><i id="scale-bar"></i><b id="scale-read"></b></div>
+        <div id="scale" class="scale" aria-label="比例尺">
+          <button id="zoom-in" type="button" aria-label="放大">+</button>
+          <i id="scale-bar"></i>
+          <b id="scale-read"></b>
+          <button id="zoom-out" type="button" aria-label="缩小">−</button>
+        </div>
         <figure class="mini paper"><canvas id="mini" width="272" height="176" aria-label="俯视小图"></canvas></figure>
         <div id="render-error" class="render-error paper" role="alert" hidden>三维地图需要 WebGL 2。请启用浏览器图形加速后刷新。</div>
+        <div id="roam-cross" class="roam-cross" hidden></div>
+        <section id="roam-card" class="roam-card paper" hidden aria-label="面前的建筑">
+          <p id="roam-card-kind"></p>
+          <h2 id="roam-card-title"></h2>
+          <p id="roam-card-place"></p>
+          <p id="roam-card-mean"></p>
+          <button id="roam-card-talk" type="button">从这里开始讲解</button>
+        </section>
+        <div id="tour-choice" class="tour-choice" hidden>
+          <div class="tour-choice-card paper" role="dialog" aria-modal="true" aria-labelledby="tour-choice-title">
+            <button id="tour-choice-close" type="button" aria-label="关闭">×</button>
+            <h3 id="tour-choice-title"></h3>
+            <p id="tour-choice-note"></p>
+            <div id="tour-choice-list"></div>
+            <div class="tour-choice-actions">
+              <button id="tour-choice-replay" type="button">重听这一节</button>
+              <button id="tour-choice-end" type="button">结束导览</button>
+            </div>
+          </div>
+        </div>
       </div>
-      <aside class="guide paper" aria-label="航线">
-        <section class="flight-form">
-          <div id="flight-views" class="flight-views" role="group" aria-label="飞行视角">
-            <button type="button" data-gaze="god" aria-pressed="false">上帝视角</button>
-            <button type="button" data-gaze="overhead" aria-pressed="true">飞行俯视</button>
-            <button type="button" data-gaze="cockpit" aria-pressed="false">第一人称</button>
+      <aside class="guide paper" aria-label="导览与飞行">
+        <div class="guide-tabs" role="tablist" aria-label="导览与飞行">
+          <div class="guide-tab">
+            <button id="tab-tour" type="button" role="tab" aria-selected="true" aria-controls="panel-tour">漫游导览</button>
+            <button id="help-tour" type="button" class="guide-help" aria-label="如何生成导览脚本">?</button>
           </div>
-          <div id="flight-pace" class="flight-views" role="group" aria-label="飞行速度">
-            <button type="button" data-pace="fast" aria-pressed="true">快速</button>
-            <button type="button" data-pace="slow" aria-pressed="false">缓速</button>
+          <div class="guide-tab">
+            <button id="tab-flight" type="button" role="tab" aria-selected="false" aria-controls="panel-flight">模拟飞行</button>
+            <button id="help-flight" type="button" class="guide-help" aria-label="如何生成飞行路线">?</button>
           </div>
-          <div class="flight-row">
-            <div class="select-wrap"><select id="roams" aria-label="动作"><option value="">选择动作</option></select><svg class="ico"><use href="#i-down"/></svg></div>
-            <button id="launch" class="launch" type="button" disabled><svg class="ico"><use href="#i-flight"/></svg>起飞</button>
+          <div class="guide-tab">
+            <button id="tab-roam" type="button" role="tab" aria-selected="false" aria-controls="panel-roam">自由穿梭</button>
+            <button id="help-roam" type="button" class="guide-help" aria-label="如何自由穿梭">?</button>
           </div>
-        </section>
-        <section id="manifest" class="manifest" hidden>
-          <ol id="stops"></ol>
-        </section>
-        <section class="tour-form">
-          <div class="flight-row">
-            <div class="select-wrap"><select id="tours" aria-label="导览"><option value="">选择导览</option></select><svg class="ico"><use href="#i-down"/></svg></div>
-            <button id="tour-start" class="launch" type="button" disabled>导览</button>
-          </div>
-          <button id="tour-load" class="tour-load" type="button">载入脚本</button>
-          <input id="tour-file" type="file" accept="application/json,.json" hidden>
-        </section>
+        </div>
+        <div id="panel-tour" role="tabpanel">
+          <section class="tour-form">
+            <div class="flight-row">
+              <div class="select-wrap"><select id="tours" aria-label="导览"><option value="">选择导览</option></select><svg class="ico"><use href="#i-down"/></svg></div>
+              <button id="tour-start" class="launch" type="button" disabled>导览</button>
+            </div>
+            <button id="tour-load" class="tour-load" type="button">载入脚本</button>
+            <input id="tour-file" type="file" accept="application/json,.json" hidden>
+          </section>
+        </div>
+        <div id="panel-flight" role="tabpanel" hidden>
+          <section class="flight-form">
+            <div id="flight-views" class="flight-views" role="group" aria-label="飞行视角">
+              <button type="button" data-gaze="god" aria-pressed="false">上帝视角</button>
+              <button type="button" data-gaze="overhead" aria-pressed="true">飞行俯视</button>
+              <button type="button" data-gaze="cockpit" aria-pressed="false">第一人称</button>
+            </div>
+            <div id="flight-pace" class="flight-views" role="group" aria-label="飞行速度">
+              <button type="button" data-pace="fast" aria-pressed="true">快速</button>
+              <button type="button" data-pace="slow" aria-pressed="false">缓速</button>
+            </div>
+            <div class="flight-row">
+              <div class="select-wrap"><select id="roams" aria-label="动作"><option value="">选择动作</option></select><svg class="ico"><use href="#i-down"/></svg></div>
+              <button id="launch" class="launch" type="button" disabled><svg class="ico"><use href="#i-flight"/></svg>起飞</button>
+            </div>
+          </section>
+          <section id="manifest" class="manifest" hidden>
+            <ol id="stops"></ol>
+          </section>
+        </div>
+        <div id="panel-roam" role="tabpanel" hidden>
+          <section class="roam-form">
+            <p>走到建筑面前，鼠标对准它，就能看见它代表什么，并从导览脚本的这一处接着讲。</p>
+            <div class="roam-keys" aria-hidden="true"><span>W</span><span>A</span><span>S</span><span>D</span></div>
+            <p><b>W A S D</b> 或方向键移动，按住 <b>Shift</b> 加速。点画面后用鼠标转向，<b>Esc</b> 松开鼠标。</p>
+          </section>
+        </div>
       </aside>
+      <div id="guide-help" class="guide-help-layer" hidden>
+        <div class="guide-help-card paper" role="dialog" aria-modal="true" aria-labelledby="guide-help-title">
+          <header>
+            <h2 id="guide-help-title"></h2>
+            <button id="guide-help-close" type="button">关闭</button>
+          </header>
+          <div id="guide-help-body"></div>
+        </div>
+      </div>
       <section class="timeline paper" aria-label="飞行">
         <span id="state" class="state" role="status">待起飞</span>
         <input id="scrub" type="range" min="0" max="1000" step="1" value="0" aria-label="飞行进度" />

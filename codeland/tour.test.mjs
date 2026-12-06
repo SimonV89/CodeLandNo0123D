@@ -52,6 +52,7 @@ test('pause freezes the typewriter and skip leaves the step', () => {
 
 test('markdown renders, and a casual line can replace the professional one', () => {
   assert.match(renderSay('**区** 是职责'), /<strong>区<\/strong>/);
+  assert.match(renderSay('先看==整体=='), /<mark>整体<\/mark>/);
   assert.match(renderSay('- 镇\n- 建筑'), /<li>镇<\/li><li>建筑<\/li>/);
   assert.match(renderSay('# 大陆'), /<h3>大陆<\/h3>/);
   assert.equal(renderSay('<script>alert(1)</script>').includes('<script>'), false);
