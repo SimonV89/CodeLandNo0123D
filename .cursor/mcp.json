@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "codeland": {
+      "command": "node",
+      "args": ["codeland/mcp.mjs"]
+    }
+  }
+}

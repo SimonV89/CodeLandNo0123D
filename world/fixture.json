@@ -1,0 +1,116 @@
+{
+  "continent": {
+    "uid": "prj_storefront",
+    "kind": "project",
+    "title": "店面",
+    "summary": "顾客从购物车走到一笔已支付的订单。"
+  },
+  "places": [
+    {
+      "uid": "dom_checkout",
+      "kind": "domain",
+      "title": "结账",
+      "parentUid": "prj_storefront",
+      "summary": "顾客把购物车变成一笔订单。"
+    },
+    {
+      "uid": "cap_submit_checkout",
+      "kind": "capability",
+      "title": "提交结账",
+      "parentUid": "dom_checkout",
+      "summary": "顾客确认金额后提交订单。"
+    },
+    {
+      "uid": "cap_change_quantity",
+      "kind": "capability",
+      "title": "修改购物车数量",
+      "parentUid": "dom_checkout",
+      "summary": "顾客在提交前改商品件数。"
+    },
+    {
+      "uid": "elm_cart_page",
+      "kind": "element",
+      "title": "购物车页面",
+      "parentUid": "cap_submit_checkout",
+      "path": "src/features/checkout/CartPage.tsx",
+      "summary": "展示待结算的商品和金额。",
+      "volume": 4,
+      "biome": "shore"
+    },
+    {
+      "uid": "elm_checkout_api",
+      "kind": "element",
+      "title": "结账接口",
+      "parentUid": "cap_submit_checkout",
+      "path": "src/features/checkout/api.ts",
+      "summary": "接收提交并校验这一单。",
+      "volume": 3,
+      "biome": "harbor"
+    },
+    {
+      "uid": "elm_order_service",
+      "kind": "element",
+      "title": "订单服务",
+      "parentUid": "cap_submit_checkout",
+      "path": "src/orders/createOrder.ts",
+      "summary": "把确认过的购物车写成订单。",
+      "volume": 5,
+      "biome": "inland"
+    },
+    {
+      "uid": "elm_payment",
+      "kind": "element",
+      "title": "支付网关",
+      "parentUid": "cap_submit_checkout",
+      "path": "src/payments/charge.ts",
+      "summary": "向支付方发起扣款。",
+      "volume": 2,
+      "biome": "harbor"
+    },
+    {
+      "uid": "elm_order_store",
+      "kind": "element",
+      "title": "订单仓库",
+      "parentUid": "cap_submit_checkout",
+      "path": "src/orders/store.ts",
+      "summary": "保存已创建的订单。",
+      "volume": 4,
+      "biome": "warehouse"
+    },
+    {
+      "uid": "elm_qty_input",
+      "kind": "element",
+      "title": "数量输入",
+      "parentUid": "cap_change_quantity",
+      "path": "src/features/cart/QuantityField.tsx",
+      "summary": "让顾客改某一行的件数。",
+      "volume": 2,
+      "biome": "shore"
+    },
+    {
+      "uid": "elm_stock_check",
+      "kind": "element",
+      "title": "库存校验",
+      "parentUid": "cap_change_quantity",
+      "path": "src/inventory/checkStock.ts",
+      "summary": "确认改后的件数仍然有货。",
+      "volume": 3,
+      "biome": "inland"
+    }
+  ],
+  "roams": [
+    {
+      "id": "submit-checkout",
+      "action": "提交结账",
+      "capabilityUid": "cap_submit_checkout",
+      "source": "declared",
+      "stops": [
+        "elm_cart_page",
+        "elm_checkout_api",
+        "elm_order_service",
+        "elm_payment",
+        "elm_order_store"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "name": "codelandno0123d",
+  "private": false,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "setup": "node codeland/setup.mjs",
+    "dev": "vite --host 127.0.0.1 --port 4173 --strictPort",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
+    "publish": "node codeland/publish.mjs",
+    "mcp": "node codeland/mcp.mjs",
+    "test": "node --test codeland/*.test.mjs"
+  },
+  "dependencies": {
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "vite": "^6.2.0"
+  }
+}

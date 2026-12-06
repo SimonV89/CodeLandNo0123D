@@ -1,0 +1,12 @@
+node_modules
+dist
+.DS_Store
+*.local
+ontology-atlas/
+
+# 本机建模结果。本体、航线和已发布世界都是私有数据，不进版本库。
+atlas/
+codeland/roams/*.json
+world/catalog.json
+world/current.json
+world/projects/

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f6f5ed" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%231c564a'/%3E%3Cpath d='m5 24 11-16 7 11 4-6 8 11-14 8z' fill='%23f5e7aa'/%3E%3C/svg%3E" />
+    <title>代码群岛</title>
+  </head>
+  <body>
+    <svg class="symbol-set" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m16 8-2.7 5.3L8 16l2.7-5.3z"/></symbol>
+      <symbol id="i-side" viewBox="0 0 24 24"><path d="M3 17h18"/><path d="m4 17 3.5-6 4 3 3.5-5L20 17"/></symbol>
+      <symbol id="i-flight" viewBox="0 0 24 24"><path d="m3 11 18-8-7 18-3-8-8-2Zm8 2L21 3"/></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="3"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></symbol>
+      <symbol id="i-replay" viewBox="0 0 24 24"><path d="M3 9a9 9 0 1 1 0 6m0-12v6h6"/></symbol>
+      <symbol id="i-reset" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    </svg>
+    <header class="masthead">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 44 44" aria-hidden="true"><rect x="1" y="1" width="42" height="42" rx="12" fill="#204e43"/><path d="m5 26 9-5 10 5 7-4 8 4-16 9z" fill="#82c7a6"/><path d="m7 23 10-15 6 10 4-6 10 13-15 6z" fill="#f3e7ad"/><path d="m17 8 1.5 13 3.5 10 3-9z" fill="#cfaa69"/><path d="m27 12 1 10 9 3z" fill="#d78a56"/><path d="m6 30 16 8 15-8" fill="none" stroke="#bce3c8" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span id="continent-title"></span>
+      </div>
+      <div id="library-switch" class="library-switch" hidden>
+        <label class="sr" for="project">项目</label>
+        <div class="select-wrap"><select id="project" aria-label="项目"></select><svg class="ico"><use href="#i-down"/></svg></div>
+        <label class="sr" for="version">版本</label>
+        <div class="select-wrap version"><select id="version" aria-label="版本"></select><svg class="ico"><use href="#i-down"/></svg></div>
+      </div>
+    </header>
+    <main class="atlas">
+      <div id="map-stage" class="map-stage">
+        <canvas id="world" aria-label="可旋转的三维大陆"></canvas>
+        <div id="labels" aria-hidden="true"></div>
+        <section id="detail" class="detail paper" aria-label="建筑" hidden>
+          <h2 id="d-title"></h2>
+          <p id="d-kind"></p>
+          <p id="d-summary"></p>
+          <code id="d-path"></code>
+        </section>
+        <div class="hud" aria-label="地图操作">
+          <button id="view" class="round view" type="button" aria-label="切换视角"><svg class="ico"><use href="#i-side"/></svg></button>
+          <button id="pause" class="round" type="button" aria-label="暂停" disabled><svg class="ico"><use href="#i-pause"/></svg></button>
+          <button id="reset" class="round" type="button" aria-label="重置"><svg class="ico"><use href="#i-reset"/></svg></button>
+        </div>
+        <div id="scale" class="scale" aria-label="比例尺"><i id="scale-bar"></i><b id="scale-read"></b></div>
+        <figure class="mini paper"><canvas id="mini" width="272" height="176" aria-label="俯视小图"></canvas></figure>
+        <div id="render-error" class="render-error paper" role="alert" hidden>三维地图需要 WebGL 2。请启用浏览器图形加速后刷新。</div>
+      </div>
+      <aside class="guide paper" aria-label="航线">
+        <section class="flight-form">
+          <div class="flight-row">
+            <div class="select-wrap"><select id="roams" aria-label="动作"><option value="">选择动作</option></select><svg class="ico"><use href="#i-down"/></svg></div>
+            <button id="launch" class="launch" type="button" disabled><svg class="ico"><use href="#i-flight"/></svg>起飞</button>
+          </div>
+        </section>
+        <section id="manifest" class="manifest" hidden>
+          <ol id="stops"></ol>
+        </section>
+      </aside>
+      <section class="timeline paper" aria-label="飞行">
+        <span id="state" class="state" role="status">待起飞</span>
+        <input id="scrub" type="range" min="0" max="1000" step="1" value="0" aria-label="飞行进度" />
+        <button id="replay" class="round sm" type="button" aria-label="重播" disabled><svg class="ico"><use href="#i-replay"/></svg></button>
+      </section>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
