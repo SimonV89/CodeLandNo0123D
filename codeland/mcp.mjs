@@ -2,6 +2,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { callAtlas } from './atlas.mjs';
 import { defineRoam } from './roams.mjs';
+import { outlineArchitecture } from './outline.mjs';
+import { defineTour, listTours } from './tour.mjs';
 import { countWorld, loadRoams, publishWorld } from './publish.mjs';
 import { repoRoot } from './paths.mjs';
 
@@ -31,6 +33,56 @@ const TOOLS = [
   {
     name: 'validate_vault',
     description: '转调 Ontology Atlas 的 validate_vault，检查当前 vault。',
+    inputSchema: { type: 'object', additionalProperties: false, properties: {} },
+  },
+  {
+    name: 'outline_architecture',
+    description: '只读一块大陆的架构大纲：区、镇、建筑的 slug、标题和摘要。project 可写 Foundation、基础平台或 base-platform。系统的前端区排在最前，其余区保持项目里的顺序。写「学习整个架构」的导览之前先调用它。不写 vault。',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        project: { type: 'string', description: '项目 slug、uid、标题，或 Foundation' },
+      },
+    },
+  },
+  {
+    name: 'define_tour',
+    description: '保存一份导览脚本。say 是专业讲解，casual 是轻松讲解，都可以是 markdown，由调用方写，CodeLand 不编介绍。focus.ref 用 Atlas 的 slug 或 uid，focus.kind 是 project、domain、capability 或 element。gaze 可以是 near、down、side、out。未知概念会拒绝，并指出那一步。',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        title: { type: 'string' },
+        project: { type: 'string', description: '项目 slug 或 uid。步骤都属于同一个项目时可以省略。' },
+        id: { type: 'string' },
+        steps: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              say: { type: 'string', description: '专业风格。可以是 markdown。' },
+              casual: { type: 'string', description: '轻松风格的 markdown，可以用 emoji。省略时播放器沿用 say。' },
+              gaze: { type: 'string' },
+              focus: {
+                type: 'object',
+                properties: {
+                  kind: { type: 'string' },
+                  ref: { type: 'string' },
+                },
+                required: ['kind'],
+              },
+            },
+            required: ['say', 'focus'],
+          },
+        },
+      },
+      required: ['title', 'steps'],
+    },
+  },
+  {
+    name: 'list_tours',
+    description: '列出已经保存的导览脚本。',
     inputSchema: { type: 'object', additionalProperties: false, properties: {} },
   },
   {
@@ -76,6 +128,9 @@ async function dispatch(name, args) {
   if (name === 'validate_vault') {
     return callAtlas('validate_vault', {}, { repo: repoRoot() || undefined });
   }
+  if (name === 'outline_architecture') return outlineArchitecture({ project: args.project || '' });
+  if (name === 'define_tour') return defineTour(args);
+  if (name === 'list_tours') return { ok: true, tours: listTours() };
   if (name === 'define_roam') return defineRoam(args);
   if (name === 'publish_world') {
     const published = publishWorld({ repoRoot: args.repoPath || repoRoot() });

@@ -195,7 +195,7 @@ function ownsDomain(project, domainSlug, projects) {
   return project.domains.includes(domainSlug);
 }
 
-function readVault(vaultDir) {
+export function readVault(vaultDir) {
   const concepts = [];
   for (const file of walk(vaultDir)) {
     let text = '';
@@ -215,6 +215,7 @@ function readVault(vaultDir) {
       summary: firstParagraph(text),
       domain: stringOrEmpty(frontmatter.domain),
       path: stringOrEmpty(frontmatter.path),
+      files: sourceFiles(frontmatter, text),
       elements: asList(frontmatter.elements),
       domains: asList(frontmatter.domains),
     });
@@ -231,26 +232,55 @@ function placeFrom(concept, parentUid, repoRoot) {
     summary: concept.summary,
   };
   if (concept.kind === 'element') {
-    place.path = concept.path;
-    place.volume = volumeOf(repoRoot, concept.path);
-    place.biome = biomeOf(concept.path);
+    place.files = concept.files;
+    place.path = concept.files[0] || concept.path;
+    place.volume = volumeOf(repoRoot, place.files.length ? place.files : [place.path]);
+    place.biome = biomeOf(place.path);
   }
   return place;
 }
 
-function volumeOf(repoRoot, relativePath) {
-  const file = safeJoin(repoRoot, relativePath);
-  if (!file) return 2;
-  try {
-    const lines = readFileSync(file, 'utf8').split(/\r?\n/).length;
-    if (lines > 800) return 6;
-    if (lines > 300) return 5;
-    if (lines > 120) return 4;
-    if (lines > 40) return 3;
-    return 2;
-  } catch {
-    return 2;
+function sourceFiles(frontmatter, text) {
+  const found = [];
+  const add = (value) => {
+    const file = looksLikePath(value);
+    if (file && !found.includes(file)) found.push(file);
+  };
+  for (const item of asList(frontmatter.files)) add(item);
+  const body = String(text).replace(/^---[\s\S]*?\n---\r?\n?/, '');
+  for (const line of body.split(/\r?\n/)) {
+    const item = line.match(/^\s*-\s+(.+)$/);
+    if (item) add(item[1]);
   }
+  add(frontmatter.path);
+  return found;
+}
+
+function looksLikePath(value) {
+  const text = String(value ?? '').trim().replace(/^[`"']+|[`"']+$/g, '').split(/\s/)[0];
+  if (!text || text.includes('..') || text.includes('\\')) return '';
+  if (!text.includes('/') && !/\.[a-z0-9]{1,8}$/i.test(text)) return '';
+  return text;
+}
+
+function volumeOf(repoRoot, files) {
+  const list = (Array.isArray(files) ? files : [files]).filter(Boolean);
+  let lines = 0;
+  let found = false;
+  for (const relativePath of list) {
+    const file = safeJoin(repoRoot, relativePath);
+    if (!file) continue;
+    try {
+      lines += readFileSync(file, 'utf8').split(/\r?\n/).length;
+      found = true;
+    } catch { /* 缺文件时按最小体量 */ }
+  }
+  if (!found) return 2;
+  if (lines > 800) return 6;
+  if (lines > 300) return 5;
+  if (lines > 120) return 4;
+  if (lines > 40) return 3;
+  return 2;
 }
 
 function biomeOf(relativePath) {

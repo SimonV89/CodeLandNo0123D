@@ -97,6 +97,41 @@ test('define_roam writes only after the slugs exist', () => {
   }
 });
 
+test('one building keeps every file that expresses the same role', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'codeland-files-'));
+  const vault = path.join(dir, 'atlas');
+  mkdirSync(path.join(vault, 'domains'), { recursive: true });
+  mkdirSync(path.join(vault, 'capabilities'), { recursive: true });
+  mkdirSync(path.join(vault, 'elements'), { recursive: true });
+  mkdirSync(path.join(dir, 'src', 'checkout'), { recursive: true });
+  writeFileSync(path.join(dir, 'src', 'checkout', 'CartPage.tsx'), `${'line\n'.repeat(30)}view\n`);
+  writeFileSync(path.join(dir, 'src', 'checkout', 'useCart.ts'), `${'line\n'.repeat(20)}state\n`);
+  writeConcept(vault, 'store.md', { uid: 'p1', slug: 'store', kind: 'project', title: '店面', domains: ['domains/checkout'] });
+  writeConcept(path.join(vault, 'domains'), 'checkout.md', { uid: 'd1', slug: 'domains/checkout', kind: 'domain', title: '结账' });
+  writeConcept(path.join(vault, 'capabilities'), 'submit.md', {
+    uid: 'c1', slug: 'capabilities/submit-checkout', kind: 'capability', title: '提交结账', domain: 'domains/checkout', elements: ['elements/cart-page'],
+  });
+  writeFileSync(path.join(vault, 'elements', 'cart.md'), `---
+uid: e1
+slug: elements/cart-page
+kind: element
+title: 购物车页面
+path: src/checkout/CartPage.tsx
+---
+
+展示待结算的商品和金额。
+
+- src/checkout/CartPage.tsx
+- src/checkout/useCart.ts
+`);
+  const compiled = compileWorld({ vaultDir: vault, roams: [], repoRoot: dir });
+  const place = compiled.world.places.find((item) => item.uid === 'e1');
+  assert.deepEqual(place.files, ['src/checkout/CartPage.tsx', 'src/checkout/useCart.ts']);
+  assert.equal(place.path, 'src/checkout/CartPage.tsx');
+  assert.ok(place.volume >= 3);
+  rmSync(dir, { recursive: true, force: true });
+});
+
 function writeConcept(dir, name, fields) {
   const lines = ['---'];
   for (const [key, value] of Object.entries(fields)) {

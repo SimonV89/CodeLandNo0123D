@@ -15,6 +15,12 @@ export function vaultDir() {
     : path.join(projectRoot(), 'atlas');
 }
 
+export function toursDir() {
+  return process.env.CODELAND_TOURS
+    ? path.resolve(process.env.CODELAND_TOURS)
+    : path.join(projectRoot(), 'codeland', 'tours');
+}
+
 export function roamsDir() {
   return process.env.CODELAND_ROAMS
     ? path.resolve(process.env.CODELAND_ROAMS)

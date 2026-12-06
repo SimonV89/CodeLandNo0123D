@@ -68,7 +68,7 @@ test('MCP lists tools and refuses an unknown roam slug', async () => {
     assert.equal(init.result.serverInfo.name, 'codeland');
     const listed = await call('tools/list', {});
     assert.deepEqual(listed.result.tools.map((tool) => tool.name), [
-      'survey_repo', 'write_concepts', 'validate_vault', 'define_roam', 'publish_world', 'list_actions',
+      'survey_repo', 'write_concepts', 'validate_vault', 'outline_architecture', 'define_tour', 'list_tours', 'define_roam', 'publish_world', 'list_actions',
     ]);
     const refused = await call('tools/call', {
       name: 'define_roam',

@@ -1,11 +1,17 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-scene="metro">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f6f5ed" />
+    <meta name="theme-color" content="#121a28" />
+    <style>
+      html, body { margin: 0; background: #121a28; }
+      html[data-scene="island"], html[data-scene="island"] body { background: #8acdc3; }
+      #map-stage, #world { background: #121a28; }
+      html[data-scene="island"] #map-stage, html[data-scene="island"] #world { background: #8bcfc6; }
+    </style>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%231c564a'/%3E%3Cpath d='m5 24 11-16 7 11 4-6 8 11-14 8z' fill='%23f5e7aa'/%3E%3C/svg%3E" />
-    <title>代码群岛</title>
+    <title>代码都市</title>
   </head>
   <body>
     <svg class="symbol-set" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -17,10 +23,15 @@
       <symbol id="i-replay" viewBox="0 0 24 24"><path d="M3 9a9 9 0 1 1 0 6m0-12v6h6"/></symbol>
       <symbol id="i-reset" viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
       <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="i-district" viewBox="0 0 24 24"><path d="M12 3 20 7.5v9L12 21 4 16.5v-9z"/></symbol>
+      <symbol id="i-town" viewBox="0 0 24 24"><path d="M3 20V12l5-3 4 2.4L12 9l5-3 4 2.4V20"/></symbol>
+      <symbol id="i-tower" viewBox="0 0 24 24"><path d="M9 21V9l3-5 3 5v12M7 21h10M10 13h4M10 17h4"/></symbol>
+      <symbol id="i-districts" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></symbol>
     </svg>
     <header class="masthead">
       <div class="brand">
-        <svg class="brand-mark" viewBox="0 0 44 44" aria-hidden="true"><rect x="1" y="1" width="42" height="42" rx="12" fill="#204e43"/><path d="m5 26 9-5 10 5 7-4 8 4-16 9z" fill="#82c7a6"/><path d="m7 23 10-15 6 10 4-6 10 13-15 6z" fill="#f3e7ad"/><path d="m17 8 1.5 13 3.5 10 3-9z" fill="#cfaa69"/><path d="m27 12 1 10 9 3z" fill="#d78a56"/><path d="m6 30 16 8 15-8" fill="none" stroke="#bce3c8" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <svg class="brand-mark metro-mark" viewBox="0 0 44 44" aria-hidden="true"><rect x="1" y="1" width="42" height="42" rx="10" fill="#334451"/><path d="M8 32V20l7-3v15zm10 0V11l8-4v25zm11 0V18l7 3v11z" fill="#e1cfb5"/><path d="M18 11l4 2v19h-4zm11 7 3 2v12h-3z" fill="#ad967d"/><path d="M8 35h28" stroke="#b8d0d2" stroke-width="1.5"/></svg>
+        <svg class="brand-mark island-mark" viewBox="0 0 44 44" aria-hidden="true"><rect x="1" y="1" width="42" height="42" rx="12" fill="#204e43"/><path d="m5 26 9-5 10 5 7-4 8 4-16 9z" fill="#82c7a6"/><path d="m7 23 10-15 6 10 4-6 10 13-15 6z" fill="#f3e7ad"/><path d="m17 8 1.5 13 3.5 10 3-9z" fill="#cfaa69"/><path d="m27 12 1 10 9 3z" fill="#d78a56"/><path d="m6 30 16 8 15-8" fill="none" stroke="#bce3c8" stroke-width="1.5" stroke-linecap="round"/></svg>
         <span id="continent-title"></span>
       </div>
       <div id="library-switch" class="library-switch" hidden>
@@ -29,16 +40,51 @@
         <label class="sr" for="version">版本</label>
         <div class="select-wrap version"><select id="version" aria-label="版本"></select><svg class="ico"><use href="#i-down"/></svg></div>
       </div>
+      <fieldset id="scene-switch" class="scene-switch" aria-label="切换三维场景">
+        <label><input type="radio" name="scene" value="metro" checked><span>都市</span></label>
+        <label><input type="radio" name="scene" value="island"><span>群岛</span></label>
+      </fieldset>
     </header>
     <main class="atlas">
       <div id="map-stage" class="map-stage">
-        <canvas id="world" aria-label="可旋转的三维大陆"></canvas>
+        <canvas id="world" aria-label="可旋转的三维都市"></canvas>
         <div id="labels" aria-hidden="true"></div>
+        <div id="passings"></div>
+        <section id="tour-screen" class="tour-screen" hidden aria-label="导览">
+          <header id="tour-drag" class="tour-drag">
+            <p id="tour-kicker" class="tour-kicker"></p>
+            <div id="tour-voices" class="tour-voices" role="group" aria-label="讲解风格">
+              <button type="button" data-voice="professional" aria-pressed="true">专业</button>
+              <button type="button" data-voice="casual" aria-pressed="false">轻松</button>
+            </div>
+          </header>
+          <div class="tour-body">
+            <h2 id="tour-place"></h2>
+            <div id="tour-say" aria-live="off"></div>
+            <div id="tour-gazes" class="flight-views" role="group" aria-label="导览视角">
+              <button type="button" data-tour-gaze="near">近景</button>
+              <button type="button" data-tour-gaze="down">俯视</button>
+              <button type="button" data-tour-gaze="side">侧视</button>
+              <button type="button" data-tour-gaze="out">跳出</button>
+            </div>
+            <ol id="tour-outline"></ol>
+            <div id="tour-controls" class="tour-controls">
+              <button id="tour-prev" type="button">上一步</button>
+              <button id="tour-pause" type="button">暂停</button>
+              <button id="tour-next" type="button">下一步</button>
+              <button id="tour-stop" type="button">结束</button>
+            </div>
+          </div>
+          <button id="tour-resize" type="button" aria-label="调整面板大小"></button>
+        </section>
+        <button id="district-back" class="district-back" type="button" hidden aria-label="全部区"><svg class="ico" aria-hidden="true"><use href="#i-districts"/></svg></button>
         <section id="detail" class="detail paper" aria-label="建筑" hidden>
           <h2 id="d-title"></h2>
           <p id="d-kind"></p>
+          <p id="d-place"></p>
           <p id="d-summary"></p>
-          <code id="d-path"></code>
+          <p id="d-role"></p>
+          <div id="d-files"></div>
         </section>
         <div class="hud" aria-label="地图操作">
           <button id="view" class="round view" type="button" aria-label="切换视角"><svg class="ico"><use href="#i-side"/></svg></button>
@@ -51,6 +97,15 @@
       </div>
       <aside class="guide paper" aria-label="航线">
         <section class="flight-form">
+          <div id="flight-views" class="flight-views" role="group" aria-label="飞行视角">
+            <button type="button" data-gaze="god" aria-pressed="false">上帝视角</button>
+            <button type="button" data-gaze="overhead" aria-pressed="true">飞行俯视</button>
+            <button type="button" data-gaze="cockpit" aria-pressed="false">第一人称</button>
+          </div>
+          <div id="flight-pace" class="flight-views" role="group" aria-label="飞行速度">
+            <button type="button" data-pace="fast" aria-pressed="true">快速</button>
+            <button type="button" data-pace="slow" aria-pressed="false">缓速</button>
+          </div>
           <div class="flight-row">
             <div class="select-wrap"><select id="roams" aria-label="动作"><option value="">选择动作</option></select><svg class="ico"><use href="#i-down"/></svg></div>
             <button id="launch" class="launch" type="button" disabled><svg class="ico"><use href="#i-flight"/></svg>起飞</button>
@@ -58,6 +113,14 @@
         </section>
         <section id="manifest" class="manifest" hidden>
           <ol id="stops"></ol>
+        </section>
+        <section class="tour-form">
+          <div class="flight-row">
+            <div class="select-wrap"><select id="tours" aria-label="导览"><option value="">选择导览</option></select><svg class="ico"><use href="#i-down"/></svg></div>
+            <button id="tour-start" class="launch" type="button" disabled>导览</button>
+          </div>
+          <button id="tour-load" class="tour-load" type="button">载入脚本</button>
+          <input id="tour-file" type="file" accept="application/json,.json" hidden>
         </section>
       </aside>
       <section class="timeline paper" aria-label="飞行">
